@@ -1,0 +1,21 @@
+{
+  "name": "codex-subagents",
+  "displayName": "Codex Subagents",
+  "description": "Orchestrate role-specialized subagents (investigate, code, review) across Codex CLI models and Antigravity native Gemini subagents, with session-start confirmation, live progress streaming, stall watchdogs, and session continuity.",
+  "logo": "assets/logo.svg",
+  "version": "1.9.0",
+  "author": {
+    "name": "XuanjiLong",
+    "url": "https://github.com/XuanjiLong"
+  },
+  "homepage": "https://github.com/XuanjiLong/codex-subagents",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/XuanjiLong/codex-subagents.git"
+  },
+  "suggestedPrompts": [
+    "用调查子代理先摸清这个项目的架构和核心入口",
+    "拆解这个需求并派发给编码子代理实现，完成后由 Review 子代理审查",
+    "查看可用模型（Codex 目录 + 原生 Gemini 档位）和最近子代理会话记录"
+  ]
+}

@@ -1,0 +1,160 @@
+---
+name: codex-subagents
+description: >-
+  Orchestrate role-specialized subagents for investigation/verification, coding,
+  and code review across two backends: Antigravity native Gemini subagents
+  (invoke_subagent + send_message) whenever Gemini is selected, and Codex CLI
+  (codex_worker.py) for Codex catalog models, with session-start confirmation,
+  health checks, live progress streaming, stall watchdogs, session ledger, and
+  resume/fork support.
+  Use whenever delegating downstream research, coding, verification, or review.
+---
+
+# Dual-Backend Subagents Runbook (Codex CLI + Antigravity Native Gemini)
+
+Dispatch each role (`investigate`, `code`, `review`) to the right backend based on the model selected for that role:
+- **Gemini model selected** → **Antigravity native subagent** (`invoke_subagent` / `send_message`), never through Codex CLI.
+- **Codex catalog model selected** → **[codex_worker.py](./scripts/codex_worker.py)** (`run` / `resume` / `fork`).
+
+## Role Defaults & Backend Mapping
+
+| Role | Default (Codex CLI) | Native Gemini Alternative (`invoke_subagent`) | Sandbox / Isolation |
+| :--- | :--- | :--- | :--- |
+| `investigate` | `cursor/grok-4.7@500k` (`high`, idle `180s`, no wall-clock cap) | `TypeName: "research"`, `Model: "inherit" \| "pro" \| "flash" \| "flash_lite"` | Read-only |
+| `code` | `gpt-6.1-terra` (`max`, idle `300s`, no wall-clock cap) | `TypeName: "self"`, `Model: "inherit" \| "pro" \| "flash"` | Writable (`--worktree` / `Workspace: "share"` when parallel) |
+| `review` | `gpt-6.2-sol` (`high`, idle `180s`, no wall-clock cap) | `TypeName: "research"` (or `"self"` with strict read-only prompt if running `git diff`/tests) | Read-only |
+
+## Session-Start Model & Fast-Mode Confirmation
+
+Before launching the **first** subagent in a conversation (unless the user already explicitly specified both models and Fast-mode preferences, or explicitly said to use defaults as-is):
+
+1. **Check local catalog & Fast support first**: Run `codex_worker.py models` before asking (takes <0.2s; skip only if the user already requested native Gemini for every role). Inspect `in_local_catalog` and `speed_tiers` (`(tiers: fast)` / `supports_fast`) for the candidate models so you never offer Fast mode for a model that does not support it.
+2. **Confirm models + Fast mode cleanly**:
+   - **Default flow (one turn via `ask_question` with 2 questions)**:
+     - Q1 (single-select): Role-to-model assignment:
+       - `(Recommended) 使用默认 Codex 预设（investigate: cursor/grok-4.7@500k high / code: gpt-6.1-terra max / review: gpt-6.2-sol high）`
+       - `全部使用 Antigravity 原生 Gemini 子代理（inherit）`
+       - `自定义或混搭（从本机 Codex 目录和原生 Gemini 中自选）`
+     - Q2 (multi-select, **include ONLY roles whose default Codex model actually advertises `fast`**):
+       - Question: `如果使用上述默认 Codex 模型，哪些角色需要开启 Fast 模式？（加速但额度消耗更高）`
+       - Options: `(Recommended) 均不开启（默认档，省额度）`, plus one option per Fast-capable role (e.g. `investigate (cursor/grok-4.7@500k)`, `code (gpt-6.1-terra)`, `review (gpt-6.2-sol)`). Omit any role whose model shows `fast: unsupported`.
+   - **Custom / mixed models flow**:
+     - If the user picks custom Codex models (either in their initial prompt or after Q1), check each chosen Codex model's `speed_tiers` from `codex_worker.py models`.
+     - If one or more chosen Codex models support `fast` and the user did not already state Fast preferences, ask once (multi-select `ask_question`) which of those **Fast-capable** models should enable `--fast` (briefly noting any chosen models that do not support Fast).
+     - If **none** of the chosen models support `fast` (e.g., all native Gemini or `zcode/...` / `claude/...`), skip the Fast question entirely.
+3. **Remember for the session**: Once confirmed, reuse the exact `(backend, model, effort, fast/service_tier)` choices for the rest of the conversation without re-asking before every dispatch.
+
+---
+
+## Path A: Antigravity Native Gemini Backend (`invoke_subagent`)
+
+> Applies only inside Google Antigravity. On other host agents (Claude Code, Cursor, Codex CLI, OpenCode, etc.), use **Path B** (`codex_worker.py`) or the host agent's own native subagent tool.
+
+Use this backend whenever a role is assigned to Gemini (`gemini`, `gemini:inherit`, `gemini:pro`, `gemini:flash`, `gemini:flash_lite`):
+
+1. **Dispatch**:
+   - `investigate`: `invoke_subagent(TypeName="research", Role="Codebase Investigator", Model=<tier>, Prompt=<crisp brief>)`
+     - *Note*: `research` has file/search tools without shell execution. If the investigation strictly requires running read-only shell/git/DB commands, run those quick read-only commands directly or use `TypeName="self"` with an explicit **"strictly read-only, do not modify any files"** rule in `Prompt`.
+   - `code`: `invoke_subagent(TypeName="self", Role="Feature Implementer", Model=<tier>, Workspace="inherit" | "share", Prompt=<crisp brief>)`
+     - Pass `Workspace="share"` when running multiple coding subagents concurrently on the same repository.
+   - `review`: `invoke_subagent(TypeName="research", Role="Code Reviewer", Model=<tier>, Prompt=<brief with exact diff or file scope>)`
+     - For large diffs, write `git diff` to a scratch file under `<Artifact Directory Path>/scratch/` and point the reviewer to it (or use `TypeName="self"` with a strict read-only directive if the reviewer needs to run git/test commands).
+2. **Wait reactively**: After `invoke_subagent`, stop calling tools (or do independent parallel work); the system automatically notifies you when the subagent replies. Never poll.
+3. **Follow-up / Fix Loop**: Reuse the returned `conversationId` via `send_message(Recipient=<conversationId>, Message=...)` for follow-ups within the **same task**. Start a fresh `invoke_subagent` when moving to a **new task or milestone**.
+
+---
+
+## Path B: Codex CLI Backend (`codex_worker.py`)
+
+> **Portable command shape**: Resolve `<WORKER>` to `scripts/codex_worker.py` relative to the directory containing this `SKILL.md`. Common install locations:
+> - Antigravity global plugin: `~/.gemini/config/plugins/codex-subagents/skills/codex-subagents/scripts/codex_worker.py`
+> - `npx skills add` / Claude Code global skill: `~/.agents/skills/codex-subagents/scripts/codex_worker.py` or `~/.claude/skills/codex-subagents/scripts/codex_worker.py`
+> - Project-scoped plugin/skill: `<repo>/.agents/plugins/codex-subagents/skills/codex-subagents/scripts/codex_worker.py` (or `<repo>/.agents/skills/codex-subagents/scripts/codex_worker.py`)
+>
+> Invoke `python3 <resolved literal path> ...` directly with literal paths (no `$(...)` or shell variables) so terminal prefix approval ("always allow") matches cleanly. The examples below show the Antigravity global plugin path.
+
+### 0. Check Codex health & list available models (`models`)
+
+```bash
+python3 ~/.gemini/config/plugins/codex-subagents/skills/codex-subagents/scripts/codex_worker.py models
+```
+
+### 1. List & recover Codex subagent sessions (`sessions`)
+
+Recall past or interrupted `SESSION_ID`s for a repository (**mandatory before launching a new `run` for the same task after compaction, pause, or server restart**):
+```bash
+python3 ~/.gemini/config/plugins/codex-subagents/skills/codex-subagents/scripts/codex_worker.py sessions --cwd /path/to/repo --role code --limit 10
+```
+- Groups records by unique `SESSION_ID` (showing `turns`, initial task summary, `--label`, and `running` / `interrupted (resumable)` / `OK` status; pass `--all-turns` for raw per-turn history).
+- Because `codex_worker.py` records each session **immediately on startup** (`thread.started`), even tasks killed mid-run by a server restart appear as `interrupted (resumable)` and can be continued seamlessly via `resume --session <SESSION_ID>` (automatically inheriting role, model, effort, Fast tier, and `--network` from the ledger).
+
+### 2. Start a new Codex subagent session (`run`)
+
+**Default (recommended)**: write the brief to a scratch file under `<Artifact Directory Path>/scratch/` and pass `--prompt-file` to avoid any shell expansion or quoting bugs:
+```bash
+python3 ~/.gemini/config/plugins/codex-subagents/skills/codex-subagents/scripts/codex_worker.py run --role code --cwd /path/to/repo --prompt-file /path/to/brief.md
+```
+
+Only use inline `--prompt '...'` (with **single quotes**, never double quotes `"..."`) for trivial single-line text containing no backticks (`` ` ``), `$`, quotes, or code/path snippets—double-quoted backticks are executed by zsh as command substitution and silently stripped from the prompt:
+```bash
+python3 ~/.gemini/config/plugins/codex-subagents/skills/codex-subagents/scripts/codex_worker.py run --role investigate --cwd /path/to/repo --prompt 'Find where auth tokens are refreshed and summarize the call flow with file and line references.'
+```
+
+Optional flags:
+- `--label <name>`: Short task tag stored in the ledger (e.g., `--label plan2d-task6`) to make resuming after compaction/restart effortless.
+- `--worktree`: Run inside a managed Git worktree (recommended when running parallel `code` workers on the same repo).
+- `--sandbox read-only|workspace-write|danger-full-access`: Override the role's default sandbox policy.
+- `--add-dir <dir>`: Grant write access to an extra directory inside `workspace-write` (repeatable). Note: `~/.gitnexus` is **automatically** added for `workspace-write` sessions in repositories containing `.gitnexus/` so `node .gitnexus/run.cjs analyze --index-only` updates both local `.gitnexus/` and `~/.gitnexus/registry.json` cleanly.
+- `--network` / `--no-network`: Control network/`localhost` socket access (`bind`/`listen`/`connect`) inside Codex's `workspace-write` sandbox (`-c sandbox_workspace_write.network_access=true`, filesystem still locked to workspace). **Enabled by default for `code`** so local test servers and test DBs work without hitting sandbox blocks; **off for `read-only` roles (`investigate`/`review`)**. Pass `--no-network` to force offline mode.
+- `--model <slug>` / `--effort <level>`: Override the default model or reasoning depth for this role.
+- `--fast` / `--service-tier <default|fast|priority|ultrafast>`: Enable Codex Fast mode (`--fast` is shorthand for `--service-tier fast`, passed as `-c service_tier="fast"`). Disabled by default to save quota; `resume`/`fork` automatically preserves a session's non-default tier from the ledger unless overridden (e.g. `--service-tier default`).
+- `--format json`: Emit machine-readable JSON on stdout instead of compact text.
+- `--quiet`: Suppress live timestamped progress lines on stderr.
+- `--progress-file <path>`: Also append live progress lines to a dedicated log file.
+- `--idle-timeout <seconds>`: Override model-idle watchdog (default: `180` standard, `300` for `xhigh`/`max`/`ultra` or inherited `resume`/`fork`; `0` disables).
+- `--cmd-timeout <seconds>`: Override active shell/MCP command timeout (default: `600`; `0` disables).
+- `--max-duration <seconds>`: Optional hard wall-clock timeout in seconds (default: `0` = unlimited while actively working; set only if you explicitly want a hard time cap).
+- `--response-file <path>`: Save the clean final response (without stderr progress lines) to a specific path (default: auto-saved under `~/.codex/subagent-outputs/`).
+- `--max-output-chars <n>`: Cap inline response length (full clean response is always saved to `RESPONSE_FILE` in the trailing summary; default: `16000`; `0` disables).
+- `--max-stderr-lines <n>`: Cap stderr lines printed on failure (default: `40`; `0` disables).
+
+### 3. Resume an existing Codex session (`resume`)
+
+```bash
+python3 ~/.gemini/config/plugins/codex-subagents/skills/codex-subagents/scripts/codex_worker.py resume --session <SESSION_ID> --cwd /path/to/repo --prompt-file /path/to/followup.md
+```
+
+- Use `--prompt-file` whenever the follow-up mentions file paths, code identifiers, or backticks; only use single-quoted `--prompt '...'` for trivial plain text.
+- Pass `--last` instead of `--session <SESSION_ID>` only when resuming the single most recent session in `--cwd`.
+- Pass `--role <role>` (or `--model` / `--effort`) if intentionally switching model/effort while resuming; if omitted, `codex_worker.py` backfills metadata from its session ledger and defaults inherited idle timeouts to `300s`.
+
+### 4. Fork a Codex session (`fork`)
+
+```bash
+python3 ~/.gemini/config/plugins/codex-subagents/skills/codex-subagents/scripts/codex_worker.py fork --session <SESSION_ID> --cwd /path/to/repo --prompt-file /path/to/fork-brief.md
+```
+
+---
+
+## Orchestration & Prompt Hygiene (Both Backends)
+
+1. **Write a crisp, sandbox-aware brief**: Subagents do not see our chat history, so always include:
+   - Exact goal, scope (files/directories to inspect or edit), and desired output format.
+   - **For `investigate` / `review` (`read-only`)**: explicitly state that it is read-only—prefer read-only inspection commands (`rg`, `sed`, `nl`, `git diff`, `git show`) and avoid commands that try to write caches (e.g., `uv` cache writes) unless unavoidable.
+   - **For `review`**: explicitly specify the exact review scope (base commit/branch, modified file list, and any untracked new files) so unrelated dirty workspace edits are ignored and new files are not missed. Ask the reviewer to clearly separate **Real Blocking Defects** (reachable in real inputs/callers) from **Defensive / Optional Suggestions** so you can triage cleanly.
+   - **For `code`**: include conventions, forbidden changes, and only the **necessary targeted verification commands/tests** (modified files, directly affected callers, and new regression tests)—explicitly tell the subagent **not** to run the full test suite by default unless it is a final milestone gate or the user asks for it. When restricting editable files in a repository that uses GitNexus (`.gitnexus/run.cjs`), explicitly state that running `node .gitnexus/run.cjs analyze --index-only` to refresh a stale GitNexus index is **allowed** (not an out-of-scope edit; avoid concurrent `analyze` across parallel workers). Local DB and local-port test servers work out of the box for `code` (`--network` is on by default while filesystem stays locked to `workspace-write`; pass `--no-network` if strict offline mode is needed); tell the subagent to use `pytest --tb=short` on DB tests so tracebacks do not print local DSN credentials (`codex_worker.py` also redacts URI-embedded DB passwords automatically). For Codex `workspace-write` repos using tools like `uv`, note that reusing a shared temp cache dir (`UV_CACHE_DIR=/tmp/uv-cache`) avoids sandbox cache errors—and tell the subagent **not** to `rm -rf` that `/tmp` cache on cleanup (which can hit `rm -f` execpolicy rules).
+2. **Monitor Codex tasks reactively (avoid noisy wakeups)**:
+   - Set role-appropriate `NotificationTimeoutSeconds`: `240`–`300` for `investigate`/`review`, and `480`–`600` for deep `code` tasks (rely on the built-in `180s`/`300s` idle watchdog to catch silent hangs immediately).
+   - `codex_worker.py` streams timestamped progress lines to stderr (`session=...`, `think:`, `cmd start/done`, `files:`, `mcp`, `plan`, `error`, `QUOTA_LIMIT:`, `IDLE_TIMEOUT:`) and prints `=== CODEX_WORKER_SUMMARY ===` (`SESSION_ID`, `EXIT_CODE`, `FAILURE_KIND`, `USAGE`, `RESPONSE_FILE`) at the **very end** so host middle-truncation never drops it.
+   - When a Codex completion message is truncated, read the clean `RESPONSE_FILE` directly with `read_file`.
+   - On `quota_limit`, stop if stalled, preserve `SESSION_ID`, and offer alternative Codex models or Antigravity native Gemini (`invoke_subagent`).
+   - On `unresumable_session`, do not retry `resume`—start a fresh `run`.
+   - On `idle_timeout`, `cmd_timeout`, or `transient_error` (upstream routing/5xx jitter), auto-retry **at most once** (retry same call / fresh `run` if `progress_steps=0`, `resume` if `progress_steps>0`). On `max_duration_timeout` or two consecutive failures/stalls on the same model, ask the user before retrying or switching models.
+3. **Adaptive Review & Anti-Over-Defense Triage Loop**:
+   - After substantive `code` changes, inspect `git status` / `git diff --stat` and dispatch `review` on the chosen backend.
+   - **After EVERY `review` returns, triage before reworking** (do NOT blindly forward every finding to `code`):
+     1. Check each item against real callers, upstream invariants/schemas, and task scope: is it a **real defect/regression** worth fixing, **over-defensive / low-ROI** (synthetic probes, redundant internal guards, cosmetic nits), or a **design trade-off** needing the user's call?
+     2. Be especially strict on round 2+ re-reviews—only rework genuine regressions or missed real blockers, not progressively contrived edge cases.
+     3. If Must-Fix items exist, continue the existing `code` subagent (`resume` / `send_message`) with **only** the approved fix list (explicitly noting what to skip so `code` does not over-engineer).
+     4. If all remaining items are over-defensive or not worth the rework cost, **close the loop** and briefly tell the user what the reviewer raised and why you chose not to rework it.
+   - Use `resume` / `send_message` for fix → re-review loops within the **same task**, and start a fresh subagent when moving to a **new task or milestone**.
