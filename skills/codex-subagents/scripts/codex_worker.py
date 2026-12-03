@@ -77,6 +77,7 @@ DSN_CREDENTIAL_RE = re.compile(
 )
 
 DEEP_EFFORTS = {"xhigh", "max", "ultra", "persistent"}
+VALID_SANDBOX_MODES = {"read-only", "workspace-write", "danger-full-access"}
 DEFAULT_IDLE_TIMEOUT_STANDARD = 180
 DEFAULT_IDLE_TIMEOUT_DEEP = 300
 DEFAULT_CMD_TIMEOUT = 600
@@ -152,10 +153,65 @@ def is_pid_alive(pid: int | None) -> bool:
         return False
 
 
+def lookup_rollout_meta(session_id: str | None) -> dict[str, Any] | None:
+    if not session_id or "/" in session_id or "\\" in session_id or ".." in session_id:
+        return None
+    sessions_dir = resolve_codex_home() / "sessions"
+    if not sessions_dir.is_dir():
+        return None
+    try:
+        candidates = sorted(
+            (p for p in sessions_dir.rglob(f"*{session_id}.jsonl") if p.is_file()),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+    except OSError:
+        return None
+    if not candidates:
+        return None
+
+    for rollout_path in candidates:
+        extracted: dict[str, Any] = {}
+        try:
+            with rollout_path.open("r", encoding="utf-8", errors="replace") as fp:
+                for raw in fp:
+                    line = raw.strip()
+                    if not line or '"turn_context"' not in line:
+                        continue
+                    try:
+                        obj = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if not isinstance(obj, dict) or obj.get("type") != "turn_context":
+                        continue
+                    payload = obj.get("payload")
+                    if not isinstance(payload, dict):
+                        continue
+                    for key in ("model", "effort", "service_tier", "cwd"):
+                        val = payload.get(key)
+                        if isinstance(val, str) and val:
+                            extracted[key] = val
+                    sp = payload.get("sandbox_policy")
+                    if isinstance(sp, dict):
+                        sp_type = sp.get("type")
+                        if isinstance(sp_type, str) and sp_type in VALID_SANDBOX_MODES:
+                            extracted["sandbox"] = sp_type
+                        sp_net = sp.get("network_access")
+                        if isinstance(sp_net, bool):
+                            extracted["network_access"] = sp_net
+        except OSError:
+            continue
+        if extracted:
+            extracted["_sources"] = {k: "rollout" for k in extracted}
+            return extracted
+    return None
+
+
 def lookup_session_meta(session_id: str | None) -> dict[str, Any] | None:
     if not session_id:
         return None
     merged: dict[str, Any] = {}
+    sources: dict[str, str] = {}
     found = False
     for entry in load_history():
         if entry.get("session_id") != session_id:
@@ -164,7 +220,33 @@ def lookup_session_meta(session_id: str | None) -> dict[str, Any] | None:
         for k in ("role", "model", "effort", "service_tier", "sandbox", "network_access", "network_explicit", "label", "cwd"):
             if entry.get(k) is not None:
                 merged[k] = entry[k]
-    return merged if found else None
+                sources[k] = "ledger"
+
+    missing_core = any(merged.get(k) is None for k in ("model", "effort", "sandbox", "service_tier"))
+    if missing_core:
+        rollout_meta = lookup_rollout_meta(session_id)
+        if rollout_meta:
+            found = True
+            for k, v in rollout_meta.items():
+                if k == "_sources":
+                    continue
+                if merged.get(k) is None and v is not None:
+                    merged[k] = v
+                    sources[k] = "rollout"
+
+    if not found:
+        return None
+    merged["_sources"] = sources
+    return merged
+
+
+def lookup_last_session_meta(cwd: Path) -> dict[str, Any] | None:
+    target = str(cwd)
+    last_sid: str | None = None
+    for entry in load_history():
+        if entry.get("cwd") == target and isinstance(entry.get("session_id"), str) and entry["session_id"]:
+            last_sid = entry["session_id"]
+    return lookup_session_meta(last_sid) if last_sid else None
 
 
 def resolve_idle_timeout(
@@ -271,7 +353,7 @@ def prune_outputs_dir(
 ) -> None:
     try:
         files = sorted(
-            (p for p in out_dir.glob("*.md") if p.is_file()),
+            (p for p in out_dir.iterdir() if p.is_file() and p.name.endswith((".md", ".progress.log"))),
             key=lambda p: p.stat().st_mtime,
             reverse=True,
         )
@@ -319,6 +401,18 @@ def save_clean_response(
         ) as fp:
             fp.write(message)
             return fp.name
+
+
+def default_progress_path(role: str | None) -> Path | None:
+    """Auto-create a per-run live progress log so hosts that only show output on exit can still be watched."""
+    try:
+        out_dir = resolve_outputs_dir()
+        out_dir.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        role_tag = re.sub(r"[^a-zA-Z0-9_-]", "", role or "run") or "run"
+        return out_dir / f"{stamp}-{role_tag}-{os.getpid()}.progress.log"
+    except OSError:
+        return None
 
 
 def cap_output_message(message: str, max_chars: int, response_file: str | None) -> str:
@@ -537,18 +631,20 @@ def handle_event(
 def resolve_service_tier(
     args: argparse.Namespace,
     prev_meta: dict[str, Any] | None = None,
-) -> tuple[str | None, bool]:
-    """Return (service_tier, inherited_from_ledger)."""
+    switching_model: bool = False,
+) -> tuple[str | None, str | None]:
+    """Return (service_tier, inherited_source)."""
     explicit = getattr(args, "service_tier", None)
     if explicit:
-        return explicit, False
+        return explicit, None
     if getattr(args, "fast", False):
-        return "fast", False
-    if args.command in ("resume", "fork") and prev_meta:
+        return "fast", None
+    if args.command in ("resume", "fork") and prev_meta and not switching_model:
         prev_tier = prev_meta.get("service_tier")
         if isinstance(prev_tier, str) and prev_tier and prev_tier != "default":
-            return prev_tier, True
-    return None, False
+            prev_sources = prev_meta.get("_sources") or {}
+            return prev_tier, prev_sources.get("service_tier", "ledger")
+    return None, None
 
 
 def resolve_network_access(
@@ -556,19 +652,20 @@ def resolve_network_access(
     effective_role: str | None,
     effective_sandbox: str | None,
     prev_meta: dict[str, Any] | None = None,
-) -> tuple[bool, bool]:
-    """Return (network_access_enabled, inherited_from_ledger)."""
+) -> tuple[bool, str | None]:
+    """Return (network_access_enabled, inherited_source)."""
     explicit = getattr(args, "network", None)
     if explicit is not None:
-        return bool(explicit), False
+        return bool(explicit), None
     if args.command in ("resume", "fork") and prev_meta:
+        prev_sources = prev_meta.get("_sources") or {}
         if prev_meta.get("network_access") is True:
-            return True, True
+            return True, prev_sources.get("network_access", "ledger")
         if prev_meta.get("network_explicit") is True and prev_meta.get("network_access") is False:
-            return False, True
+            return False, prev_sources.get("network_access", "ledger")
     if effective_sandbox == "workspace-write" and effective_role and ROLE_PRESETS.get(effective_role, {}).get("network"):
-        return True, False
-    return False, False
+        return True, None
+    return False, None
 
 
 def resolve_git_toplevel(cwd: Path) -> Path | None:
@@ -625,15 +722,53 @@ def build_command(
     cwd: Path,
     out_file: Path,
     prev_meta: dict[str, Any] | None = None,
-) -> tuple[list[str], dict[str, Any], bool, bool]:
+) -> tuple[list[str], dict[str, Any], dict[str, str | None]]:
     preset = ROLE_PRESETS[args.role] if getattr(args, "role", None) else {}
-    model = args.model or preset.get("model")
-    effort = args.effort or preset.get("effort")
-    sandbox = getattr(args, "sandbox", None) or preset.get("sandbox")
+    prev_sources = (prev_meta.get("_sources") or {}) if prev_meta else {}
+    is_inherit_cmd = args.command in ("resume", "fork")
+
+    explicit_or_preset_model = args.model or preset.get("model")
+    prev_model = prev_meta.get("model") if prev_meta else None
+    switching_model = bool(
+        is_inherit_cmd and explicit_or_preset_model and prev_model and explicit_or_preset_model != prev_model
+    )
+
+    if explicit_or_preset_model:
+        model: str | None = explicit_or_preset_model
+        model_source: str | None = None
+    elif is_inherit_cmd and prev_model:
+        model = prev_model
+        model_source = prev_sources.get("model", "ledger")
+    else:
+        model = None
+        model_source = None
+
+    explicit_or_preset_effort = args.effort or preset.get("effort")
+    if explicit_or_preset_effort:
+        effort: str | None = explicit_or_preset_effort
+        effort_source: str | None = None
+    elif is_inherit_cmd and prev_meta and prev_meta.get("effort") and not switching_model:
+        effort = prev_meta["effort"]
+        effort_source = prev_sources.get("effort", "ledger")
+    else:
+        effort = None
+        effort_source = None
+
+    explicit_or_preset_sandbox = getattr(args, "sandbox", None) or preset.get("sandbox")
+    if explicit_or_preset_sandbox:
+        sandbox: str | None = explicit_or_preset_sandbox
+        sandbox_source: str | None = None
+    elif is_inherit_cmd and prev_meta and prev_meta.get("sandbox"):
+        sandbox = prev_meta["sandbox"]
+        sandbox_source = prev_sources.get("sandbox", "ledger")
+    else:
+        sandbox = None
+        sandbox_source = None
+
     effective_role = getattr(args, "role", None) or (prev_meta.get("role") if prev_meta else None)
-    effective_sandbox = sandbox or (prev_meta.get("sandbox") if prev_meta else None)
-    service_tier, tier_from_ledger = resolve_service_tier(args, prev_meta)
-    network_access, network_from_ledger = resolve_network_access(
+    effective_sandbox = sandbox
+    service_tier, tier_source = resolve_service_tier(args, prev_meta, switching_model=switching_model)
+    network_access, network_source = resolve_network_access(
         args, effective_role, effective_sandbox, prev_meta
     )
     writable_roots = detect_writable_roots(args, cwd, effective_sandbox)
@@ -722,7 +857,15 @@ def build_command(
         "writable_roots": writable_roots,
         "cwd": str(cwd),
     }
-    return cmd, meta, tier_from_ledger, network_from_ledger
+    sources = {
+        "role": None if getattr(args, "role", None) else (prev_sources.get("role", "ledger") if prev_meta and prev_meta.get("role") else None),
+        "model": model_source,
+        "effort": effort_source,
+        "sandbox": sandbox_source,
+        "service_tier": tier_source,
+        "network_access": network_source,
+    }
+    return cmd, meta, sources
 
 
 def add_common_args(parser: argparse.ArgumentParser, role_required: bool) -> None:
@@ -778,7 +921,15 @@ def add_common_args(parser: argparse.ArgumentParser, role_required: bool) -> Non
     parser.add_argument("--prompt-file", help="Path to file containing the prompt")
     parser.add_argument("--format", choices=["text", "json"], default="text", help="Output format")
     parser.add_argument("--quiet", action="store_true", help="Suppress live progress lines on stderr")
-    parser.add_argument("--progress-file", help="Optional path to append timestamped progress lines")
+    parser.add_argument(
+        "--progress-file",
+        help="Path to append timestamped progress lines (default: auto-created *.progress.log under the outputs dir)",
+    )
+    parser.add_argument(
+        "--no-progress-file",
+        action="store_true",
+        help="Do not write the default live progress log file",
+    )
     parser.add_argument(
         "--idle-timeout",
         type=int,
@@ -1142,32 +1293,45 @@ def main() -> int:
         return 2
 
     prompt = load_prompt(args)
-    progress_path = Path(args.progress_file).expanduser().resolve() if args.progress_file else None
+    if args.progress_file:
+        progress_path: Path | None = Path(args.progress_file).expanduser().resolve()
+    elif args.no_progress_file:
+        progress_path = None
+    else:
+        progress_path = default_progress_path(getattr(args, "role", None))
     emitter = ProgressEmitter(enabled=not args.quiet, progress_file=progress_path)
+    if progress_path is not None:
+        # Always announce (even with --quiet) so the host/user can `tail -f` it while the run is in flight.
+        print(f"PROGRESS_FILE: {progress_path}", file=sys.stderr, flush=True)
 
     with tempfile.NamedTemporaryFile(prefix="codex-last-msg-", suffix=".txt", delete=False) as tmp:
         out_file = Path(tmp.name)
 
     start_mono = time.monotonic()
     try:
-        prev_meta = (
-            lookup_session_meta(getattr(args, "session", None))
-            if args.command in ("resume", "fork")
-            else None
-        )
-        cmd, meta, tier_from_ledger, network_from_ledger = build_command(args, cwd, out_file, prev_meta)
-        disp_role = meta["role"] or (f"{prev_meta['role']}(ledger)" if prev_meta and prev_meta.get("role") else "inherited")
-        disp_model = meta["model"] or (f"{prev_meta['model']}(ledger)" if prev_meta and prev_meta.get("model") else "inherited")
-        disp_effort = meta["effort"] or (f"{prev_meta['effort']}(ledger)" if prev_meta and prev_meta.get("effort") else "inherited")
-        disp_sandbox = meta["sandbox"] or (f"{prev_meta['sandbox']}(ledger)" if prev_meta and prev_meta.get("sandbox") else "inherited")
-        disp_tier = (
-            f"{meta['service_tier']}(ledger)"
-            if tier_from_ledger and meta["service_tier"]
-            else (meta["service_tier"] or "default")
-        )
+        if args.command in ("resume", "fork"):
+            if getattr(args, "last", False):
+                prev_meta = lookup_last_session_meta(cwd)
+            else:
+                prev_meta = lookup_session_meta(getattr(args, "session", None))
+        else:
+            prev_meta = None
+        cmd, meta, sources = build_command(args, cwd, out_file, prev_meta)
+
+        def fmt_disp(val: str | None, src: str | None, fallback: str = "inherited") -> str:
+            if not val:
+                return fallback
+            return f"{val}({src})" if src else val
+
+        inferred_role = meta["role"] or (prev_meta.get("role") if prev_meta else None)
+        disp_role = fmt_disp(inferred_role, sources["role"])
+        disp_model = fmt_disp(meta["model"], sources["model"])
+        disp_effort = fmt_disp(meta["effort"], sources["effort"])
+        disp_sandbox = fmt_disp(meta["sandbox"], sources["sandbox"])
+        disp_tier = fmt_disp(meta["service_tier"], sources["service_tier"], fallback="default")
         disp_net = (
-            "on(ledger)"
-            if network_from_ledger and meta["network_access"]
+            f"on({sources['network_access']})"
+            if sources["network_access"] and meta["network_access"]
             else ("on" if meta["network_access"] else "off")
         )
 
@@ -1197,10 +1361,10 @@ def main() -> int:
             start_new_session=True,
         )
 
-        effective_role_start = meta["role"] or (prev_meta.get("role") if prev_meta else None)
-        effective_model_start = meta["model"] or (prev_meta.get("model") if prev_meta else None)
-        effective_effort_start = meta["effort"] or (prev_meta.get("effort") if prev_meta else None)
-        effective_sandbox_start = meta["sandbox"] or (prev_meta.get("sandbox") if prev_meta else None)
+        effective_role_start = inferred_role
+        effective_model_start = meta["model"]
+        effective_effort_start = meta["effort"]
+        effective_sandbox_start = meta["sandbox"]
         effective_label = getattr(args, "label", None) or (prev_meta.get("label") if prev_meta else None)
 
         start_recorded = {"done": False}
@@ -1341,11 +1505,11 @@ def main() -> int:
             raw_last_message = str(state["last_agent_msg"]).strip()
         raw_last_message = redact_secrets(raw_last_message)
 
-        effective_role = meta["role"] or (prev_meta.get("role") if prev_meta else None)
-        effective_model = meta["model"] or (prev_meta.get("model") if prev_meta else None)
-        effective_effort = meta["effort"] or (prev_meta.get("effort") if prev_meta else None)
+        effective_role = inferred_role
+        effective_model = meta["model"]
+        effective_effort = meta["effort"]
         effective_tier = meta["service_tier"]
-        effective_sandbox = meta["sandbox"] or (prev_meta.get("sandbox") if prev_meta else None)
+        effective_sandbox = meta["sandbox"]
 
         response_file = save_clean_response(
             raw_last_message,
@@ -1428,6 +1592,7 @@ def main() -> int:
             "usage": state["usage"],
             "response": capped_message,
             "response_file": response_file,
+            "progress_file": str(progress_path) if progress_path else None,
             "errors": safe_errors,
             "stderr": stderr_text if exit_code != 0 else "",
         }
@@ -1469,6 +1634,8 @@ def main() -> int:
                 )
             if quota_hits:
                 print(f"QUOTA_SIGNAL: {compact(quota_hits[-1], 160)}")
+            if progress_path is not None:
+                print(f"PROGRESS_FILE: {progress_path}")
             if response_file:
                 print(f"RESPONSE_FILE: {response_file}")
 

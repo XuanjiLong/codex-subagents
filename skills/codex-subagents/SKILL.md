@@ -86,7 +86,7 @@ Recall past or interrupted `SESSION_ID`s for a repository (**mandatory before la
 python3 ~/.gemini/config/plugins/codex-subagents/skills/codex-subagents/scripts/codex_worker.py sessions --cwd /path/to/repo --role code --limit 10
 ```
 - Groups records by unique `SESSION_ID` (showing `turns`, initial task summary, `--label`, and `running` / `interrupted (resumable)` / `OK` status; pass `--all-turns` for raw per-turn history).
-- Because `codex_worker.py` records each session **immediately on startup** (`thread.started`), even tasks killed mid-run by a server restart appear as `interrupted (resumable)` and can be continued seamlessly via `resume --session <SESSION_ID>` (automatically inheriting role, model, effort, Fast tier, and `--network` from the ledger).
+- Because `codex_worker.py` records each session **immediately on startup** (`thread.started`), even tasks killed mid-run by a server restart appear as `interrupted (resumable)` and can be continued seamlessly via `resume --session <SESSION_ID>` — `codex_worker.py` actively forwards `-m <model>`, `-c model_reasoning_effort=...`, `-c sandbox_mode=...`, `service_tier`, and `--network` from its ledger (or falls back to Codex's rollout `turn_context` if the session wasn't in the ledger) so resumed turns never silently drift to `config.toml`'s default model.
 
 ### 2. Start a new Codex subagent session (`run`)
 
@@ -109,14 +109,26 @@ Optional flags:
 - `--model <slug>` / `--effort <level>`: Override the default model or reasoning depth for this role.
 - `--fast` / `--service-tier <default|fast|priority|ultrafast>`: Enable Codex Fast mode (`--fast` is shorthand for `--service-tier fast`, passed as `-c service_tier="fast"`). Disabled by default to save quota; `resume`/`fork` automatically preserves a session's non-default tier from the ledger unless overridden (e.g. `--service-tier default`).
 - `--format json`: Emit machine-readable JSON on stdout instead of compact text.
-- `--quiet`: Suppress live timestamped progress lines on stderr.
-- `--progress-file <path>`: Also append live progress lines to a dedicated log file.
+- `--quiet`: Suppress live timestamped progress lines on stderr (the `PROGRESS_FILE:` line is still printed). **Do not use for background runs** — it hides all live progress from the user.
+- `--progress-file <path>`: Write live progress lines to this file. By default every `run`/`resume`/`fork` already writes one to `~/.codex/subagent-outputs/<stamp>-<role>-<pid>.progress.log` and announces it as the first stderr line `PROGRESS_FILE: <path>` (also repeated in the summary). Pass `--no-progress-file` to disable.
 - `--idle-timeout <seconds>`: Override model-idle watchdog (default: `180` standard, `300` for `xhigh`/`max`/`ultra` or inherited `resume`/`fork`; `0` disables).
 - `--cmd-timeout <seconds>`: Override active shell/MCP command timeout (default: `600`; `0` disables).
 - `--max-duration <seconds>`: Optional hard wall-clock timeout in seconds (default: `0` = unlimited while actively working; set only if you explicitly want a hard time cap).
 - `--response-file <path>`: Save the clean final response (without stderr progress lines) to a specific path (default: auto-saved under `~/.codex/subagent-outputs/`).
 - `--max-output-chars <n>`: Cap inline response length (full clean response is always saved to `RESPONSE_FILE` in the trailing summary; default: `16000`; `0` disables).
 - `--max-stderr-lines <n>`: Cap stderr lines printed on failure (default: `40`; `0` disables).
+
+### Running in the background on Claude Code (keep progress visible)
+
+When dispatching with the Bash tool's `run_in_background: true`, the task's output file is the **only** live view the user has. Keep it streaming:
+
+- **Never pipe the worker into a buffering filter** (`| tail -c N`, `| tail -n N`, `| head`, `| less`). `tail` emits nothing until the process exits, so the user sees an empty task for the entire run. The worker already caps the inline response (`--max-output-chars`) and puts the summary at the very end, so no extra trimming is needed.
+- **Do not pass `--quiet`.** Use `2>&1` so stderr progress lines (`think:`, `cmd start/done`, `files:`, ...) interleave into the task output in real time.
+- Canonical form:
+  ```bash
+  python3 ~/.claude/skills/codex-subagents/scripts/codex_worker.py run --role investigate --cwd /path/to/repo --label my-task --prompt-file /path/to/brief.md 2>&1
+  ```
+- After launching, tell the user (in one line) the `PROGRESS_FILE:` path from the first output line so they can follow it, e.g. `tail -f <PROGRESS_FILE>` in a terminal tab. Do not poll it yourself; wait for the task-completion notification.
 
 ### 3. Resume an existing Codex session (`resume`)
 
@@ -126,7 +138,8 @@ python3 ~/.gemini/config/plugins/codex-subagents/skills/codex-subagents/scripts/
 
 - Use `--prompt-file` whenever the follow-up mentions file paths, code identifiers, or backticks; only use single-quoted `--prompt '...'` for trivial plain text.
 - Pass `--last` instead of `--session <SESSION_ID>` only when resuming the single most recent session in `--cwd`.
-- Pass `--role <role>` (or `--model` / `--effort`) if intentionally switching model/effort while resuming; if omitted, `codex_worker.py` backfills metadata from its session ledger and defaults inherited idle timeouts to `300s`.
+- By default (`--role` / `--model` / `--effort` / `--sandbox` omitted), `codex_worker.py resume` and `fork` actively forward `-m <model>`, `-c model_reasoning_effort=...`, `-c sandbox_mode=...`, `service_tier`, and `network_access` from the session ledger (falling back to Codex's rollout `turn_context` if the session is absent from the ledger), preventing resumed turns from drifting to `config.toml`'s current default model, and defaulting inherited idle timeouts to `300s`.
+- When intentionally switching models while resuming via `--model <new_model>` (or `--role`), also pass `--effort` (and `--fast` if supported) as desired for the new model—old model-specific `effort` and `service_tier` are not carried over onto a different model.
 
 ### 4. Fork a Codex session (`fork`)
 
@@ -144,7 +157,7 @@ python3 ~/.gemini/config/plugins/codex-subagents/skills/codex-subagents/scripts/
    - **For `review`**: explicitly specify the exact review scope (base commit/branch, modified file list, and any untracked new files) so unrelated dirty workspace edits are ignored and new files are not missed. Ask the reviewer to clearly separate **Real Blocking Defects** (reachable in real inputs/callers) from **Defensive / Optional Suggestions** so you can triage cleanly.
    - **For `code`**: include conventions, forbidden changes, and only the **necessary targeted verification commands/tests** (modified files, directly affected callers, and new regression tests)—explicitly tell the subagent **not** to run the full test suite by default unless it is a final milestone gate or the user asks for it. When restricting editable files in a repository that uses GitNexus (`.gitnexus/run.cjs`), explicitly state that running `node .gitnexus/run.cjs analyze --index-only` to refresh a stale GitNexus index is **allowed** (not an out-of-scope edit; avoid concurrent `analyze` across parallel workers). Local DB and local-port test servers work out of the box for `code` (`--network` is on by default while filesystem stays locked to `workspace-write`; pass `--no-network` if strict offline mode is needed); tell the subagent to use `pytest --tb=short` on DB tests so tracebacks do not print local DSN credentials (`codex_worker.py` also redacts URI-embedded DB passwords automatically). For Codex `workspace-write` repos using tools like `uv`, note that reusing a shared temp cache dir (`UV_CACHE_DIR=/tmp/uv-cache`) avoids sandbox cache errors—and tell the subagent **not** to `rm -rf` that `/tmp` cache on cleanup (which can hit `rm -f` execpolicy rules).
 2. **Monitor Codex tasks reactively (avoid noisy wakeups)**:
-   - Set role-appropriate `NotificationTimeoutSeconds`: `240`–`300` for `investigate`/`review`, and `480`–`600` for deep `code` tasks (rely on the built-in `180s`/`300s` idle watchdog to catch silent hangs immediately).
+   - Set role-appropriate `NotificationTimeoutSeconds` (Antigravity): `240`–`300` for `investigate`/`review`, and `480`–`600` for deep `code` tasks (rely on the built-in `180s`/`300s` idle watchdog to catch silent hangs immediately). On Claude Code, follow "Running in the background on Claude Code" above (no `| tail`, no `--quiet`).
    - `codex_worker.py` streams timestamped progress lines to stderr (`session=...`, `think:`, `cmd start/done`, `files:`, `mcp`, `plan`, `error`, `QUOTA_LIMIT:`, `IDLE_TIMEOUT:`) and prints `=== CODEX_WORKER_SUMMARY ===` (`SESSION_ID`, `EXIT_CODE`, `FAILURE_KIND`, `USAGE`, `RESPONSE_FILE`) at the **very end** so host middle-truncation never drops it.
    - When a Codex completion message is truncated, read the clean `RESPONSE_FILE` directly with `read_file`.
    - On `quota_limit`, stop if stalled, preserve `SESSION_ID`, and offer alternative Codex models or Antigravity native Gemini (`invoke_subagent`).
