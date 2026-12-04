@@ -57,9 +57,9 @@ Before dispatching the first subagent in a conversation, the agent checks `codex
 
 | Role | Default (Codex CLI) | Native Gemini Mapping (Antigravity) | Default Sandbox / Watchdogs |
 | :--- | :--- | :--- | :--- |
-| `investigate` | `cursor/grok-4.7@500k` (`high`) | `invoke_subagent(TypeName="research")` | `read-only` / idle `180s`, cmd `600s`, wall-clock unlimited |
-| `code` | `gpt-6.1-terra` (`max`) | `invoke_subagent(TypeName="self")` | `workspace-write` (`network=on`) / idle `300s`, cmd `600s`, wall-clock unlimited |
-| `review` | `gpt-6.2-sol` (`high`) | `invoke_subagent(TypeName="research")` (or read-only `"self"`) | `read-only` / idle `180s`, cmd `600s`, wall-clock unlimited |
+| `investigate` | `cursor/grok-4.7@500k` (`high`) | `invoke_subagent(TypeName="research")` | `danger-full-access` / idle `180s`, cmd `600s`, wall-clock unlimited |
+| `code` | `gpt-6.1-terra` (`max`) | `invoke_subagent(TypeName="self")` | `danger-full-access` / idle `300s`, cmd `600s`, wall-clock unlimited |
+| `review` | `gpt-6.2-sol` (`high`) | `invoke_subagent(TypeName="research")` (or read-only `"self"`) | `danger-full-access` / idle `180s`, cmd `600s`, wall-clock unlimited |
 
 ## Key Capabilities
 

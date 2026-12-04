@@ -20,9 +20,9 @@ Dispatch each role (`investigate`, `code`, `review`) to the right backend based 
 
 | Role | Default (Codex CLI) | Native Gemini Alternative (`invoke_subagent`) | Sandbox / Isolation |
 | :--- | :--- | :--- | :--- |
-| `investigate` | `cursor/grok-4.7@500k` (`high`, idle `180s`, no wall-clock cap) | `TypeName: "research"`, `Model: "inherit" \| "pro" \| "flash" \| "flash_lite"` | Read-only |
-| `code` | `gpt-6.1-terra` (`max`, idle `300s`, no wall-clock cap) | `TypeName: "self"`, `Model: "inherit" \| "pro" \| "flash"` | Writable (`--worktree` / `Workspace: "share"` when parallel) |
-| `review` | `gpt-6.2-sol` (`high`, idle `180s`, no wall-clock cap) | `TypeName: "research"` (or `"self"` with strict read-only prompt if running `git diff`/tests) | Read-only |
+| `investigate` | `cursor/grok-4.7@500k` (`high`, idle `180s`, no wall-clock cap) | `TypeName: "research"`, `Model: "inherit" \| "pro" \| "flash" \| "flash_lite"` | Codex: `danger-full-access` (restrict via `--sandbox`); keep read-only via the brief |
+| `code` | `gpt-6.1-terra` (`max`, idle `300s`, no wall-clock cap) | `TypeName: "self"`, `Model: "inherit" \| "pro" \| "flash"` | Codex: `danger-full-access` (`--worktree` / `Workspace: "share"` when parallel) |
+| `review` | `gpt-6.2-sol` (`high`, idle `180s`, no wall-clock cap) | `TypeName: "research"` (or `"self"` with strict read-only prompt if running `git diff`/tests) | Codex: `danger-full-access` (restrict via `--sandbox`); keep read-only via the brief |
 
 ## Session-Start Model & Fast-Mode Confirmation
 
@@ -103,7 +103,7 @@ python3 ~/.gemini/config/plugins/codex-subagents/skills/codex-subagents/scripts/
 Optional flags:
 - `--label <name>`: Short task tag stored in the ledger (e.g., `--label plan2d-task6`) to make resuming after compaction/restart effortless.
 - `--worktree`: Run inside a managed Git worktree (recommended when running parallel `code` workers on the same repo).
-- `--sandbox read-only|workspace-write|danger-full-access`: Override the role's default sandbox policy.
+- `--sandbox read-only|workspace-write|danger-full-access`: **All Codex roles default to `danger-full-access`** (full access, `-s danger-full-access`). Pass `--sandbox workspace-write` or `--sandbox read-only` to restrict explicitly. `resume`/`fork` keep the original session's sandbox unless overridden.
 - `--add-dir <dir>`: Grant write access to an extra directory inside `workspace-write` (repeatable). Note: `~/.gitnexus` is **automatically** added for `workspace-write` sessions in repositories containing `.gitnexus/` so `node .gitnexus/run.cjs analyze --index-only` updates both local `.gitnexus/` and `~/.gitnexus/registry.json` cleanly.
 - `--network` / `--no-network`: Control network/`localhost` socket access (`bind`/`listen`/`connect`) inside Codex's `workspace-write` sandbox (`-c sandbox_workspace_write.network_access=true`, filesystem still locked to workspace). **Enabled by default for `code`** so local test servers and test DBs work without hitting sandbox blocks; **off for `read-only` roles (`investigate`/`review`)**. Pass `--no-network` to force offline mode.
 - `--model <slug>` / `--effort <level>`: Override the default model or reasoning depth for this role.

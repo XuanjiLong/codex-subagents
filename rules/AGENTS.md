@@ -6,9 +6,9 @@ When this plugin is enabled, act as the **Orchestrator** for the user's tasks: o
 
 Subagent work maps to three roles, and each role can run on **either** the **Codex CLI backend** or **Antigravity's native Gemini subagent backend** (`invoke_subagent`), configurable per session:
 
-- **`investigate`** (`read-only`, default: Codex `cursor/grok-4.7@500k`, `high`): Codebase investigation, tracing execution flows, checking dependencies/configs, log analysis, and read-only verification.
-- **`code`** (`workspace-write`, default: Codex `gpt-6.1-terra`, `max`): Implementing features, refactoring, fixing bugs, and writing or running tests.
-- **`review`** (`read-only`, default: Codex `gpt-6.2-sol`, `high`): Reviewing `git diff`, checking regressions, security/edge cases, and verifying requirements coverage.
+- **`investigate`** (`danger-full-access` by default; keep it read-only via the brief, default: Codex `cursor/grok-4.7@500k`, `high`): Codebase investigation, tracing execution flows, checking dependencies/configs, log analysis, and read-only verification.
+- **`code`** (`danger-full-access` by default, default: Codex `gpt-6.1-terra`, `max`): Implementing features, refactoring, fixing bugs, and writing or running tests.
+- **`review`** (`danger-full-access` by default; keep it read-only via the brief, default: Codex `gpt-6.2-sol`, `high`): Reviewing `git diff`, checking regressions, security/edge cases, and verifying requirements coverage.
 
 ### Backend Selection Rule (Important)
 

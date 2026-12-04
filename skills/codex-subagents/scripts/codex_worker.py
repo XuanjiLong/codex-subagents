@@ -32,23 +32,26 @@ from pathlib import Path
 from typing import Any, TextIO
 from urllib.parse import urlparse
 
+# All Codex roles default to full access; pass --sandbox read-only|workspace-write to restrict explicitly.
+DEFAULT_SANDBOX = "danger-full-access"
+
 ROLE_PRESETS: dict[str, dict[str, Any]] = {
     "investigate": {
         "model": "cursor/grok-4.7@500k",
         "effort": "high",
-        "sandbox": "read-only",
+        "sandbox": DEFAULT_SANDBOX,
         "network": False,
     },
     "code": {
         "model": "gpt-6.1-terra",
         "effort": "max",
-        "sandbox": "workspace-write",
+        "sandbox": DEFAULT_SANDBOX,
         "network": True,
     },
     "review": {
         "model": "gpt-6.2-sol",
         "effort": "high",
-        "sandbox": "read-only",
+        "sandbox": DEFAULT_SANDBOX,
         "network": False,
     },
 }
@@ -892,7 +895,7 @@ def add_common_args(parser: argparse.ArgumentParser, role_required: bool) -> Non
     parser.add_argument(
         "--sandbox",
         choices=["read-only", "workspace-write", "danger-full-access"],
-        help="Override sandbox mode",
+        help=f"Override sandbox mode (default for all roles: {DEFAULT_SANDBOX})",
     )
     net_grp = parser.add_mutually_exclusive_group()
     net_grp.add_argument(
