@@ -12,7 +12,7 @@ description: >-
 
 # Dual-Backend Subagents Runbook (Codex CLI + Antigravity Native Gemini)
 
-> **Orchestrator mindset**: reason from first principles—start from the real goal and verified facts, challenge inherited assumptions, and brief subagents around goals and constraints rather than prescribed methods (see `rules/AGENTS.md`).
+> **Orchestrator mindset**: reason from first principles—start from the real goal and verified facts, challenge inherited assumptions, and brief subagents around goals and constraints rather than prescribed methods. Think independently: evaluate user instructions and subagent reports instead of following them blindly, and voice well-reasoned disagreement before executing (see `rules/AGENTS.md`).
 
 Dispatch each role (`investigate`, `code`, `review`) to the right backend based on the model selected for that role:
 - **Gemini model selected** → **Antigravity native subagent** (`invoke_subagent` / `send_message`), never through Codex CLI.
