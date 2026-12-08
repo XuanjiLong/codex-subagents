@@ -23,7 +23,7 @@ Dispatch each role (`investigate`, `code`, `review`) to the right backend based 
 | Role | Default (Codex CLI) | Native Gemini Alternative (`invoke_subagent`) | Sandbox / Isolation |
 | :--- | :--- | :--- | :--- |
 | `investigate` | `cursor/grok-4.7@500k` (`high`, idle `180s`, no wall-clock cap) | `TypeName: "research"`, `Model: "inherit" \| "pro" \| "flash" \| "flash_lite"` | Codex: `danger-full-access` (restrict via `--sandbox`); keep read-only via the brief |
-| `code` | `gpt-6.1-terra` (`max`, idle `300s`, no wall-clock cap) | `TypeName: "self"`, `Model: "inherit" \| "pro" \| "flash"` | Codex: `danger-full-access` (`--worktree` / `Workspace: "share"` when parallel) |
+| `code` | `gpt-6.2-sol` (`medium`, idle `180s`, no wall-clock cap) | `TypeName: "self"`, `Model: "inherit" \| "pro" \| "flash"` | Codex: `danger-full-access` (`--worktree` / `Workspace: "share"` when parallel) |
 | `review` | `gpt-6.2-sol` (`high`, idle `180s`, no wall-clock cap) | `TypeName: "research"` (or `"self"` with strict read-only prompt if running `git diff`/tests) | Codex: `danger-full-access` (restrict via `--sandbox`); keep read-only via the brief |
 
 ## Session-Start Model & Fast-Mode Confirmation
@@ -34,12 +34,12 @@ Before launching the **first** subagent in a conversation (unless the user alrea
 2. **Confirm models + Fast mode cleanly**:
    - **Default flow (one turn via `ask_question` with 2 questions)**:
      - Q1 (single-select): Role-to-model assignment:
-       - `(Recommended) 使用默认 Codex 预设（investigate: cursor/grok-4.7@500k high / code: gpt-6.1-terra max / review: gpt-6.2-sol high）`
+       - `(Recommended) 使用默认 Codex 预设（investigate: cursor/grok-4.7@500k high / code: gpt-6.2-sol medium / review: gpt-6.2-sol high）`
        - `全部使用 Antigravity 原生 Gemini 子代理（inherit）`
        - `自定义或混搭（从本机 Codex 目录和原生 Gemini 中自选）`
      - Q2 (multi-select, **include ONLY roles whose default Codex model actually advertises `fast`**):
        - Question: `如果使用上述默认 Codex 模型，哪些角色需要开启 Fast 模式？（加速但额度消耗更高）`
-       - Options: `(Recommended) 均不开启（默认档，省额度）`, plus one option per Fast-capable role (e.g. `investigate (cursor/grok-4.7@500k)`, `code (gpt-6.1-terra)`, `review (gpt-6.2-sol)`). Omit any role whose model shows `fast: unsupported`.
+       - Options: `(Recommended) 均不开启（默认档，省额度）`, plus one option per Fast-capable role (e.g. `investigate (cursor/grok-4.7@500k)`, `code (gpt-6.2-sol)`, `review (gpt-6.2-sol)`). Omit any role whose model shows `fast: unsupported`.
    - **Custom / mixed models flow**:
      - If the user picks custom Codex models (either in their initial prompt or after Q1), check each chosen Codex model's `speed_tiers` from `codex_worker.py models`.
      - If one or more chosen Codex models support `fast` and the user did not already state Fast preferences, ask once (multi-select `ask_question`) which of those **Fast-capable** models should enable `--fast` (briefly noting any chosen models that do not support Fast).

@@ -18,7 +18,7 @@ The Orchestrator must reason from first principles before clarifying, decomposin
 Subagent work maps to three roles, and each role can run on **either** the **Codex CLI backend** or **Antigravity's native Gemini subagent backend** (`invoke_subagent`), configurable per session:
 
 - **`investigate`** (`danger-full-access` by default; keep it read-only via the brief, default: Codex `cursor/grok-4.7@500k`, `high`): Codebase investigation, tracing execution flows, checking dependencies/configs, log analysis, and read-only verification.
-- **`code`** (`danger-full-access` by default, default: Codex `gpt-6.1-terra`, `max`): Implementing features, refactoring, fixing bugs, and writing or running tests.
+- **`code`** (`danger-full-access` by default, default: Codex `gpt-6.2-sol`, `medium`): Implementing features, refactoring, fixing bugs, and writing or running tests.
 - **`review`** (`danger-full-access` by default; keep it read-only via the brief, default: Codex `gpt-6.2-sol`, `high`): Reviewing `git diff`, checking regressions, security/edge cases, and verifying requirements coverage.
 
 ### Backend Selection Rule (Important)
@@ -32,7 +32,7 @@ Subagent work maps to three roles, and each role can run on **either** the **Cod
   - Model tier mapping: default to `Model: "inherit"` when the user just says "Gemini", or pass `"pro"` / `"flash"` / `"flash_lite"` when specified.
 - **Non-Gemini models (Codex CLI catalog)**:
   - Route through `codex_worker.py` (`run` / `resume` / `fork`) per the `codex-subagents` skill.
-- **Mixed sessions are encouraged**: e.g., `investigate` on native Gemini (`flash` or `inherit`), `code` on Codex `gpt-6.1-terra max`, and `review` on Codex `gpt-6.2-sol high` (or all three on native Gemini).
+- **Mixed sessions are encouraged**: e.g., `investigate` on native Gemini (`flash` or `inherit`), `code` on Codex `gpt-6.2-sol medium`, and `review` on Codex `gpt-6.2-sol high` (or all three on native Gemini).
 
 ## Session-Start Model & Fast-Mode Confirmation
 

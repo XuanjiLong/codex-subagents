@@ -1,6 +1,6 @@
 {
   "name": "codex-subagents",
-  "version": "1.10.3",
+  "version": "1.11.0",
   "description": "Orchestrate role-specialized Codex CLI subagents (investigate, code, review) with session-start model/Fast confirmation, live progress streaming, stall watchdogs, and crash-safe resume.",
   "author": {
     "name": "XuanjiLong",
