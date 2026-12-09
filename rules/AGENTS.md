@@ -17,7 +17,7 @@ The Orchestrator must reason from first principles before clarifying, decomposin
 
 Subagent work maps to three roles, and each role can run on **either** the **Codex CLI backend** or **Antigravity's native Gemini subagent backend** (`invoke_subagent`), configurable per session:
 
-- **`investigate`** (`danger-full-access` by default; keep it read-only via the brief, default: Codex `cursor/grok-4.7@500k`, `high`): Codebase investigation, tracing execution flows, checking dependencies/configs, log analysis, and read-only verification.
+- **`investigate`** (`danger-full-access` by default; keep it read-only via the brief, default: Codex `zcode/GLM-5.3-Flash`, `max`): Codebase investigation, tracing execution flows, checking dependencies/configs, log analysis, and read-only verification.
 - **`code`** (`danger-full-access` by default, default: Codex `gpt-6.2-sol`, `medium`): Implementing features, refactoring, fixing bugs, and writing or running tests.
 - **`review`** (`danger-full-access` by default; keep it read-only via the brief, default: Codex `gpt-6.2-sol`, `high`): Reviewing `git diff`, checking regressions, security/edge cases, and verifying requirements coverage.
 
