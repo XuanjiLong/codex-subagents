@@ -3,7 +3,7 @@
   "displayName": "Codex Subagents",
   "description": "Orchestrate role-specialized subagents (investigate, code, review) across Codex CLI models and Antigravity native Gemini subagents, with session-start confirmation, live progress streaming, stall watchdogs, and session continuity.",
   "logo": "assets/logo.svg",
-  "version": "1.12.1",
+  "version": "1.13.0",
   "author": {
     "name": "XuanjiLong",
     "url": "https://github.com/XuanjiLong"

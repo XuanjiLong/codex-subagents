@@ -63,6 +63,16 @@ Use a practical hybrid boundary to balance quality and latency:
   - Send **only** the vetted Must-Fix items back to the existing `code` subagent (`codex_worker.py resume` for Codex, or `send_message` for native Gemini) rather than starting cold.
   - If all remaining findings are judged over-defensive or not worth reworking, **stop the rework loop**, do not bounce back to `code`, and briefly note in your report to the user which review points were intentionally skipped and why (so the user can override if desired).
 
+## Design Doc Summary (Mandatory)
+
+Whenever a design / spec / plan document is written (by you or by a subagent), do not just point at the file. Immediately after it is finished, give the user a concise summary containing:
+
+1. **What the design does**: the goal and the core approach in a few sentences.
+2. **Impact on current flows**, grouped as **Added / Modified / Deleted**: for each affected existing flow, module, API, data structure, or config, state what changes (and where, with file or doc references). Say "none" for an empty group rather than omitting it.
+3. **Open decisions / risks** that need the user's confirmation, if any.
+
+Verify the summary against the actual document and current code (not memory) before reporting. When delegating design writing, require the subagent's brief to end with the same three-part summary.
+
 ## Quota & Rate-Limit Handling (Codex Backend)
 
 - If a Codex subagent reports `FAILURE_KIND: quota_limit` or emits `QUOTA_LIMIT:` warnings while stalled/retrying, **do not silently switch models**.
