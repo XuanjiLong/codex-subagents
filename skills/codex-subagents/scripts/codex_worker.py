@@ -43,13 +43,13 @@ ROLE_PRESETS: dict[str, dict[str, Any]] = {
         "network": False,
     },
     "code": {
-        "model": "gpt-6.2-sol",
+        "model": "gpt-6.3-astra",
         "effort": "medium",
         "sandbox": DEFAULT_SANDBOX,
         "network": True,
     },
     "review": {
-        "model": "gpt-6.2-sol",
+        "model": "gpt-6.3-astra",
         "effort": "high",
         "sandbox": DEFAULT_SANDBOX,
         "network": False,
