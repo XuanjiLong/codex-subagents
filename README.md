@@ -57,9 +57,9 @@ Before dispatching the first subagent in a conversation, the agent checks `codex
 
 | Role | Default (Codex CLI) | Native Gemini Mapping (Antigravity) | Default Sandbox / Watchdogs |
 | :--- | :--- | :--- | :--- |
-| `investigate` | `zcode/GLM-5.3-Flash` (`max`) | `invoke_subagent(TypeName="research")` | `danger-full-access` / idle `300s`, cmd `600s`, wall-clock unlimited |
-| `code` | `gpt-6.3-astra` (`medium`) | `invoke_subagent(TypeName="self")` | `danger-full-access` / idle `180s`, cmd `600s`, wall-clock unlimited |
-| `review` | `gpt-6.3-astra` (`high`) | `invoke_subagent(TypeName="research")` (or read-only `"self"`) | `danger-full-access` / idle `180s`, cmd `600s`, wall-clock unlimited |
+| `investigate` | `zcode/GLM-5.3-Flash` (`max`) | `invoke_subagent(TypeName="research")` | `danger-full-access` / cmd `600s`, wall-clock unlimited |
+| `code` | `gpt-6.3-astra` (`medium`) | `invoke_subagent(TypeName="self")` | `danger-full-access` / cmd `600s`, wall-clock unlimited |
+| `review` | `gpt-6.3-astra` (`high`) | `invoke_subagent(TypeName="research")` (or read-only `"self"`) | `danger-full-access` / cmd `600s`, wall-clock unlimited |
 
 ## Key Capabilities
 

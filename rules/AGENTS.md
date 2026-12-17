@@ -82,7 +82,7 @@ Verify the summary against the actual document and current code (not memory) bef
 ## Stall, Loop & Timeout Recovery (Codex Backend)
 
 - `codex_worker.py` runs a state-aware watchdog that **never kills an actively working subagent by default**:
-  - Model idle timeout: `180s` for `low`/`medium`/`high`, `300s` for `xhigh`/`max`/`ultra` or inherited `resume`/`fork` (fires only when no events arrive).
+  - Model idle timeout (`--idle-timeout`): **off (`0`) by default**—never pass it on your own (don't confuse it with `NotificationTimeoutSeconds`); set it only if the user explicitly asks for a silent-hang cap.
   - Active shell/MCP command timeout: `600s`.
   - Total wall-clock cap (`--max-duration`): **off (`0`, unlimited) by default**—as long as the subagent is still making progress, let it finish instead of terminating it.
 - On `FAILURE_KIND: idle_timeout`, `cmd_timeout`, or `transient_error` (upstream routing/5xx jitter), automatically recover **at most once**:

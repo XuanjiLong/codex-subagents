@@ -79,10 +79,8 @@ DSN_CREDENTIAL_RE = re.compile(
     r"rediss?|mongodb(?:\+srv)?|amqps?)://[^:\s/@]+:)([^@\s/'\"]+)(@)"
 )
 
-DEEP_EFFORTS = {"xhigh", "max", "ultra", "persistent"}
 VALID_SANDBOX_MODES = {"read-only", "workspace-write", "danger-full-access"}
-DEFAULT_IDLE_TIMEOUT_STANDARD = 180
-DEFAULT_IDLE_TIMEOUT_DEEP = 300
+DEFAULT_IDLE_TIMEOUT = 0
 DEFAULT_CMD_TIMEOUT = 600
 DEFAULT_MAX_DURATION = 0
 DEFAULT_MAX_OUTPUT_CHARS = 16000
@@ -252,20 +250,8 @@ def lookup_last_session_meta(cwd: Path) -> dict[str, Any] | None:
     return lookup_session_meta(last_sid) if last_sid else None
 
 
-def resolve_idle_timeout(
-    explicit: int | None,
-    effort: str | None,
-    command: str,
-    prev_meta: dict[str, Any] | None = None,
-) -> int:
-    if explicit is not None:
-        return max(0, explicit)
-    effective_effort = effort or (prev_meta.get("effort") if prev_meta else None)
-    if effective_effort and str(effective_effort).lower() in DEEP_EFFORTS:
-        return DEFAULT_IDLE_TIMEOUT_DEEP
-    if effective_effort is None and command in ("resume", "fork"):
-        return DEFAULT_IDLE_TIMEOUT_DEEP
-    return DEFAULT_IDLE_TIMEOUT_STANDARD
+def resolve_idle_timeout(explicit: int | None) -> int:
+    return max(0, explicit) if explicit is not None else DEFAULT_IDLE_TIMEOUT
 
 
 def resolve_max_duration(
@@ -937,7 +923,7 @@ def add_common_args(parser: argparse.ArgumentParser, role_required: bool) -> Non
         "--idle-timeout",
         type=int,
         default=None,
-        help="Seconds with no model events before terminating (default: 180s standard, 300s deep/inherited; 0 disables)",
+        help="Optional: terminate after this many seconds with no model events (default: 0 = off; only set when the user explicitly asks)",
     )
     parser.add_argument(
         "--cmd-timeout",
@@ -1338,7 +1324,7 @@ def main() -> int:
             else ("on" if meta["network_access"] else "off")
         )
 
-        idle_timeout = resolve_idle_timeout(args.idle_timeout, meta.get("effort"), args.command, prev_meta)
+        idle_timeout = resolve_idle_timeout(args.idle_timeout)
         cmd_timeout = max(0, args.cmd_timeout)
         max_duration = resolve_max_duration(
             args.max_duration, meta.get("role"), meta.get("effort"), args.command, prev_meta
