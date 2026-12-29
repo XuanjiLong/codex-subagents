@@ -22,7 +22,7 @@ Dispatch each role (`investigate`, `code`, `review`) to the right backend based 
 
 | Role | Default (Codex CLI) | Native Gemini Alternative (`invoke_subagent`) | Sandbox / Isolation |
 | :--- | :--- | :--- | :--- |
-| `investigate` | `zcode/GLM-5.3-Flash` (`max`, no idle/wall-clock cap) | `TypeName: "research"`, `Model: "inherit" \| "pro" \| "flash" \| "flash_lite"` | Codex: `danger-full-access` (restrict via `--sandbox`); keep read-only via the brief |
+| `investigate` | `remote-magpie/zcode/GLM-5.3-Flash` (`max`, no idle/wall-clock cap) | `TypeName: "research"`, `Model: "inherit" \| "pro" \| "flash" \| "flash_lite"` | Codex: `danger-full-access` (restrict via `--sandbox`); keep read-only via the brief |
 | `code` | `gpt-6.3-astra` (`medium`, no idle/wall-clock cap) | `TypeName: "self"`, `Model: "inherit" \| "pro" \| "flash"` | Codex: `danger-full-access` (`--worktree` / `Workspace: "share"` when parallel) |
 | `review` | `gpt-6.3-astra` (`high`, no idle/wall-clock cap) | `TypeName: "research"` (or `"self"` with strict read-only prompt if running `git diff`/tests) | Codex: `danger-full-access` (restrict via `--sandbox`); keep read-only via the brief |
 
@@ -34,7 +34,7 @@ Before launching the **first** subagent in a conversation (unless the user alrea
 2. **Confirm models + Fast mode cleanly**:
    - **Default flow (one turn via `ask_question` with 2 questions)**:
      - Q1 (single-select): Role-to-model assignment:
-       - `(Recommended) 使用默认 Codex 预设（investigate: zcode/GLM-5.3-Flash max / code: gpt-6.3-astra medium / review: gpt-6.3-astra high）`
+       - `(Recommended) 使用默认 Codex 预设（investigate: remote-magpie/zcode/GLM-5.3-Flash max / code: gpt-6.3-astra medium / review: gpt-6.3-astra high）`
        - `全部使用 Antigravity 原生 Gemini 子代理（inherit）`
        - `自定义或混搭（从本机 Codex 目录和原生 Gemini 中自选）`
      - Q2 (multi-select, **include ONLY roles whose default Codex model actually advertises `fast`**):

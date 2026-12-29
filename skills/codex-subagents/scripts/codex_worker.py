@@ -37,7 +37,7 @@ DEFAULT_SANDBOX = "danger-full-access"
 
 ROLE_PRESETS: dict[str, dict[str, Any]] = {
     "investigate": {
-        "model": "zcode/GLM-5.3-Flash",
+        "model": "remote-magpie/zcode/GLM-5.3-Flash",
         "effort": "max",
         "sandbox": DEFAULT_SANDBOX,
         "network": False,

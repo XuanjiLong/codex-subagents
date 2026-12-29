@@ -9,7 +9,7 @@ A toggleable Antigravity plugin and universal Agent Skill (`SKILL.md`) that lets
 
 - **Python 3.10+**
 - **Codex CLI** (`codex` installed and authenticated; required for Codex-backed roles)
-- Default presets reference specific Codex model slugs (`zcode/GLM-5.3-Flash`, `gpt-6.3-astra`). Run `codex_worker.py models` to inspect your own local Codex catalog and advertised speed tiers—at session start, the orchestrator automatically confirms models with you so you can keep defaults, pick models from your local catalog, or (on Antigravity) switch roles to native Gemini.
+- Default presets reference specific Codex model slugs (`remote-magpie/zcode/GLM-5.3-Flash`, `gpt-6.3-astra`). Run `codex_worker.py models` to inspect your own local Codex catalog and advertised speed tiers—at session start, the orchestrator automatically confirms models with you so you can keep defaults, pick models from your local catalog, or (on Antigravity) switch roles to native Gemini.
 
 ## Installation
 
@@ -57,7 +57,7 @@ Before dispatching the first subagent in a conversation, the agent checks `codex
 
 | Role | Default (Codex CLI) | Native Gemini Mapping (Antigravity) | Default Sandbox / Watchdogs |
 | :--- | :--- | :--- | :--- |
-| `investigate` | `zcode/GLM-5.3-Flash` (`max`) | `invoke_subagent(TypeName="research")` | `danger-full-access` / cmd `600s`, wall-clock unlimited |
+| `investigate` | `remote-magpie/zcode/GLM-5.3-Flash` (`max`) | `invoke_subagent(TypeName="research")` | `danger-full-access` / cmd `600s`, wall-clock unlimited |
 | `code` | `gpt-6.3-astra` (`medium`) | `invoke_subagent(TypeName="self")` | `danger-full-access` / cmd `600s`, wall-clock unlimited |
 | `review` | `gpt-6.3-astra` (`high`) | `invoke_subagent(TypeName="research")` (or read-only `"self"`) | `danger-full-access` / cmd `600s`, wall-clock unlimited |
 
